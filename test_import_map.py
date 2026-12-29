@@ -24,7 +24,40 @@ def matches(name, patterns):
     return any(fnmatchcase(name, pattern) for pattern in patterns)
 
 
-def analyze(root, patterns=PATTERNS, exclude=()):
+def expand(root, spec):
+    if not spec or "\\" in spec or ":" in spec or spec.startswith("/"):
+        raise ValueError("Use relative testpaths with forward slashes")
+    parts = [part for part in spec.split("/") if part not in ("", ".")]
+    if ".." in parts or (parts and parts[-1] == "**"):
+        raise ValueError("Use directory patterns without .. or terminal **")
+    results = set()
+    pending = [(root, 0)]
+    visited = set()
+    while pending:
+        folder, i = pending.pop()
+        if (folder, i) in visited:
+            continue
+        visited.add((folder, i))
+        if i == len(parts):
+            results.add(folder)
+            continue
+        part = parts[i]
+        recursive = part == "**"
+        if recursive:
+            pending.append((folder, i + 1))
+        for entry in folder.iterdir():
+            if entry.name.startswith(".") and not part.startswith("."):
+                continue
+            if not fnmatchcase(entry.name, part):
+                continue
+            if stat.S_ISDIR(mode(entry)):
+                pending.append((entry, i if recursive else i + 1))
+            elif i + 1 == len(parts):
+                raise ValueError("Only directory testpaths are supported")
+    return results
+
+
+def analyze(root, patterns=PATTERNS, exclude=(), testpaths=()):
     root = Path(root).absolute()
     if not stat.S_ISDIR(mode(root)):
         raise ValueError("Expected a directory")
@@ -48,9 +81,20 @@ def analyze(root, patterns=PATTERNS, exclude=()):
 
     modules = defaultdict(list)
     packages = defaultdict(set)
-    pending = [root]
+    selection = {}
+    starts = set()
+    for spec in testpaths:
+        targets = expand(root, spec)
+        selection[spec] = sorted(label(path) for path in targets)
+        starts.update(targets)
+    pending = sorted(starts or {root})
+    visited = set()
     while pending:
-        for path in pending.pop().iterdir():
+        folder = pending.pop()
+        if folder in visited:
+            continue
+        visited.add(folder)
+        for path in folder.iterdir():
             if matches(path.name, (*EXCLUDE, *exclude)):
                 continue
             kind = mode(path)
@@ -82,9 +126,13 @@ def analyze(root, patterns=PATTERNS, exclude=()):
         folders = sorted(packages.get(name, set()))
         if len(sources) + len(folders) > 1:
             findings.append(dict(name=name, files=sources, packages=folders))
-    return dict(files=sum(map(len, modules.values())),
+    report = dict(files=sum(map(len, modules.values())),
                 modules={k: sorted(modules[k]) for k in sorted(modules)},
                 conflicts=findings)
+    if selection:
+        report.update(testpaths=selection, fallback=not starts,
+                      unmatched=sorted(key for key, paths in selection.items() if not paths))
+    return report
 
 
 def main(argv=None):
@@ -93,22 +141,28 @@ def main(argv=None):
     parser.add_argument("--pattern", action="append", help="replace test filename globs, repeatable")
     parser.add_argument("--exclude", action="append", default=[], help="skip basename glob, repeatable")
     parser.add_argument("--json", action="store_true", help="include full module map")
+    parser.add_argument("--testpath", action="append", default=[],
+                        help="directory glob relative to root, repeat for each testpaths entry")
     args = parser.parse_args(argv)
     try:
-        report = analyze(args.root, args.pattern or PATTERNS, args.exclude)
+        report = analyze(args.root, args.pattern or PATTERNS, args.exclude, args.testpath)
     except (ValueError, OSError, RuntimeError) as exc:
         print("Cannot inspect tree:", ascii(str(exc)), file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(report, indent=2))
     else:
+        for spec in report.get("unmatched", []):
+            print("Unmatched testpath", ascii(spec))
+        if report.get("fallback"):
+            print("All patterns missed. Showing root discovery.")
         for item in report["conflicts"]:
             print("Conflicting name", ascii(item["name"]))
             for key in ("files", "packages"):
                 for path in item[key]:
                     print(" ", key, ascii(path))
         print(report["files"], "test files,", len(report["conflicts"]), "conflicting names")
-    return int(bool(report["conflicts"]))
+    return int(bool(report["conflicts"] or report.get("unmatched")))
 
 
 if __name__ == "__main__":

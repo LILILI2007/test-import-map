@@ -17,7 +17,7 @@ python -I -S test_import_map.py . --pattern 'spec_*.py' --pattern '*_test.py'
 ```
 
 The root must be a directory. Exit 0 means no competing names among the
-selected files, including an empty selection. Exit 1 means review the listed
+selected files, including an empty selection. Exit 1 means review unmatched testpaths or the listed
 names. Exit 2 means input or inspection failure. JSON includes the file count,
 full module map and conflicts. Human output lists conflicting names only
 and a summary. Review filenames before sharing.
@@ -48,6 +48,34 @@ standalone tests, rename the files or use distinct regular packages.
 A test module and package sharing a name can also compete.
 Verify changes with pytest --collect-only on trusted code. Collection executes
 project code. Changing to importlib mode has different import semantics.
+
+## Check directory testpaths before collection
+
+Copy each directory entry from your pytest testpaths setting into a separate
+--testpath option. The tool does not read configuration automatically.
+Quote globs to prevent expansion by your shell.
+
+```sh
+python -I -S test_import_map.py . --testpath 'services/*/tests' --testpath integration --json
+```
+
+This models launching pytest at its project root without positional targets
+or --pyargs. If every pattern misses, pytest can search the current directory
+instead. The report then shows the wider map and sets fallback to true.
+An existing empty directory counts as a match. Review unmatched entries
+even if another pattern matched. Any unmatched entry causes exit 1.
+The testpaths map lists each pattern's matches. Overlapping directories
+count once. See [pytest issue 11013](https://github.com/pytest-dev/pytest/issues/11013).
+
+Use relative, case-sensitive directory globs with forward slashes.
+A complete `**` component matches zero or more directory levels before
+another component. Wildcards omit dot-prefixed directories unless the
+component starts with a dot. Pattern expansion precedes basename exclusions.
+Recursive expansion may visit large trees. Parent traversal, terminal `**`,
+file matches and absolute paths are unsupported. Filesystem casing can
+differ from pytest on Windows. An empty selection with no unmatched entries
+is still a successful map, even though pytest may exit 5.
+
 
 ## Model and limits
 

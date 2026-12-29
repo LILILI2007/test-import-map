@@ -76,3 +76,34 @@ class Mapping(unittest.TestCase):
         self.add("a")
         with self.assertRaises(ValueError):
             app.analyze(self.root / "a")
+
+    def test_fallback(self):
+        self.add("outside/test_run.py")
+        report = self.check("--testpath", "tests", code=1)
+        self.assertTrue(report["fallback"])
+        self.assertEqual(report["files"], 1)
+
+    def test_partial(self):
+        self.add("outside/test_run.py", "a/tests/test_run.py")
+        report = self.check("--testpath", "*/tests", "--testpath", "lost", code=1)
+        self.assertFalse(report["fallback"])
+        self.assertEqual(report["unmatched"], ["lost"])
+        self.assertEqual(report["files"], 1)
+
+    def test_recursive_glob(self):
+        self.add("tests/test_a.py", "a/b/tests/test_b.py", ".hidden/tests/test_c.py")
+        report = self.check("--testpath", "**/tests", "--testpath", "a")
+        self.assertEqual(report["testpaths"]["**/tests"], ["a/b/tests", "tests"])
+        self.assertEqual(report["files"], 2)
+
+    def test_empty(self):
+        self.add("outside/test_run.py")
+        (self.root / "tests").mkdir()
+        report = self.check("--testpath", "tests")
+        self.assertEqual(report["files"], 0)
+        self.assertFalse(report["fallback"])
+
+    def test_invalid_glob(self):
+        self.add("test_run.py")
+        for spec in ("", "..", "/abs", "a/**", "test_run.py"):
+            self.check("--testpath", spec, code=2)
