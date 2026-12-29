@@ -77,6 +77,34 @@ differ from pytest on Windows. An empty selection with no unmatched entries
 is still a successful map, even though pytest may exit 5.
 
 
+## Preview a configuration migration
+
+```sh
+python -I -S test_import_map.py . --compare-config pytest.ini pyproject.toml --json
+```
+
+Select two trusted configurations explicitly. Both are modeled at the same
+scan root, regardless of file location. The before and after objects include
+file counts and conflicts. The added and removed arrays contain relative
+candidate paths. Exit 1 includes any file set change, conflict or unmatched
+testpath on either side. This can reveal changes even when counts are equal.
+See [pytest issue 13330](https://github.com/pytest-dev/pytest/issues/13330).
+
+Only testpaths and python_files are compared. Omitted settings use the
+scanner defaults. Use simple space-separated values in .ini [pytest] sections.
+With Python 3.11+ use arrays in .toml [pytest], [tool.pytest] or
+[tool.pytest.ini_options] sections. A recognizable section is required.
+Use basename patterns for python_files, directory patterns for testpaths,
+and forward slashes. INI parsing uses configparser and shlex. Avoid inline
+comments, plugin syntax and unusual escaping. Repeat --exclude to apply
+the same additional exclusions to both maps.
+
+This does not determine which configuration pytest selects. It ignores
+addopts, norecursedirs, plugins and other settings. Candidate files can
+contain no tests. Verify actual collection on trusted projects using
+pytest --collect-only -c followed by each config filename.
+
+
 ## Model and limits
 
 * Models prepend and append with default regular package discovery.
@@ -91,7 +119,7 @@ is still a successful map, even though pytest may exit 5.
   _darcs, *.egg and {arch}. Repeat --exclude to add patterns.
 * Use stable local trees. Encountered links and Windows reparse points
   stop inspection. Distinct paths to the same hard-linked file can be flagged.
-  No pytest configuration, installed modules, sys.path order, custom collection,
+  No automatic config discovery, installed modules, sys.path order, custom collection,
   namespace discovery or importlib mode simulation. Only packages containing
   selected tests participate. A report predicts possible conflicts.
 * Tested on Windows against pytest 9.2.0 using both prepend and append.

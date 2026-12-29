@@ -107,3 +107,36 @@ class Mapping(unittest.TestCase):
         self.add("test_run.py")
         for spec in ("", "..", "/abs", "a/**", "test_run.py"):
             self.check("--testpath", spec, code=2)
+
+    def configs(self, after, ext="ini", code=1):
+        self.add("a/test_one.py", "b/spec_two.py")
+        before = self.root / "before.ini"
+        other = self.root / ("after." + ext)
+        before.write_text("[pytest]\ntestpaths = a\n")
+        other.write_text(after)
+        return self.check("--compare-config", before, other, code=code)
+
+    def test_ini(self):
+        report = self.configs("[pytest]\ntestpaths = b\npython_files = spec*.py\n")
+        self.assertEqual(report["added"], ["b/spec_two.py"])
+        self.assertEqual(report["removed"], ["a/test_one.py"])
+
+    def test_equivalent(self):
+        self.configs("[pytest]\ntestpaths = a\n", code=0)
+
+    def test_bad_config(self):
+        self.configs("no header", code=2)
+
+    def test_config_fallback(self):
+        report = self.configs("[pytest]\ntestpaths = gone\n")
+        self.assertTrue(report["after"]["fallback"])
+
+    def test_native(self):
+        if sys.version_info < (3, 11):
+            self.configs("[pytest]", "toml", 2)
+        else:
+            for section in ("pytest", "tool.pytest", "tool.pytest.ini_options"):
+                self.configs(f'[{section}]\ntestpaths = ["a"]', "toml", 0)
+
+    def test_bad_toml(self):
+        self.configs('testpaths = ["a"]', "toml", 2)
