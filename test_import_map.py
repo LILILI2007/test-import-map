@@ -15,6 +15,20 @@ EXCLUDE = (".*", "__pycache__", "build", "dist", "node_modules", "venv", "env",
            "CVS", "_darcs", "*.egg", "{arch}")
 
 
+PYTEST_DIRS = tuple(x for x in EXCLUDE if x not in ("env", "__pycache__"))
+
+
+def environment(folder):
+    def has(name, check):
+        try:
+            return check(mode(folder / name))
+        except FileNotFoundError:
+            return False
+
+    return (has("pyvenv.cfg", stat.S_ISREG) or
+            (has("conda-meta", stat.S_ISDIR) and has("conda-meta/history", stat.S_ISREG)))
+
+
 def mode(path):
     info = path.lstat()
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 1024:
@@ -59,7 +73,7 @@ def expand(root, spec):
     return results
 
 
-def analyze(root, patterns=PATTERNS, exclude=(), testpaths=()):
+def analyze(root, patterns=PATTERNS, exclude=(), testpaths=(), norecurse=None):
     root = Path(root).absolute()
     if not stat.S_ISDIR(mode(root)):
         raise ValueError("Expected a directory")
@@ -89,6 +103,7 @@ def analyze(root, patterns=PATTERNS, exclude=(), testpaths=()):
         targets = expand(root, spec)
         selection[spec] = sorted(label(path) for path in targets)
         starts.update(targets)
+    skip = (*EXCLUDE, *exclude) if norecurse is None else ("__pycache__", *exclude)
     pending = sorted(starts or {root})
     visited = set()
     while pending:
@@ -97,10 +112,12 @@ def analyze(root, patterns=PATTERNS, exclude=(), testpaths=()):
             continue
         visited.add(folder)
         for path in folder.iterdir():
-            if matches(path.name, (*EXCLUDE, *exclude)):
+            if matches(path.name, skip):
                 continue
             kind = mode(path)
             if stat.S_ISDIR(kind):
+                if norecurse is not None and (matches(path.name, norecurse) or environment(path)):
+                    continue
                 pending.append(path)
                 continue
             if (path.suffix != ".py" or path.name in ("__init__.py", "conftest.py")
@@ -181,9 +198,10 @@ def read_config(path):
         return value
 
     patterns = strings("python_files", PATTERNS)
-    if any("/" in pat or "\\" in pat for pat in patterns):
+    dirs = strings("norecursedirs", PYTEST_DIRS)
+    if any("/" in pat or "\\" in pat for pat in (*patterns, *dirs)):
         raise ValueError
-    return patterns, strings("testpaths", ())
+    return patterns, strings("testpaths", ()), dirs
 
 
 def compare_configs(root, paths, exclude):
@@ -191,13 +209,14 @@ def compare_configs(root, paths, exclude):
     sets = []
     for key, path in zip(("before", "after"), paths):
         try:
-            patterns, selection = read_config(path)
+            patterns, selection, dirs = read_config(path)
         except ImportError:
             raise ValueError("TOML comparison requires Python 3.11+") from None
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError,
                 configparser.Error):
             raise ValueError(f"Invalid or unsupported {key} configuration") from None
-        report = analyze(root, patterns, exclude, selection)
+        report = analyze(root, patterns, exclude, selection, dirs)
+        report["norecursedirs"] = list(dirs)
         sets.append({name for group in report.pop("modules").values() for name in group})
         reports[key] = report
     reports["added"] = sorted(sets[1] - sets[0])
@@ -247,6 +266,7 @@ def main(argv=None):
     elif args.compare_config:
         for key in ("before", "after"):
             print(key)
+            print("norecursedirs", ascii(report[key]["norecursedirs"]))
             show(report[key])
         for key in ("added", "removed"):
             for name in report[key]:

@@ -140,3 +140,33 @@ class Mapping(unittest.TestCase):
 
     def test_bad_toml(self):
         self.configs('testpaths = ["a"]', "toml", 2)
+
+    def test_replace_defaults(self):
+        self.add("a/build/test_x.py", "a/old1/test_y.py")
+        result = self.configs("[pytest]\ntestpaths=a\nnorecursedirs=old*\n")
+        self.assertEqual(result["added"], ["a/build/test_x.py"])
+        self.assertEqual(result["removed"], ["a/old1/test_y.py"])
+
+    def test_empty_override(self):
+        self.add("a/.extra/test_x.py", "a/__pycache__/test_z.py")
+        result = self.configs("[pytest]\ntestpaths=a\nnorecursedirs=\n")
+        self.assertEqual(result["added"], ["a/.extra/test_x.py"])
+        self.assertEqual(result["after"]["files"], 2)
+
+    def test_dirs_only(self):
+        self.configs("[pytest]\ntestpaths=a\nnorecursedirs=a *.py\n", code=0)
+
+    def test_environment(self):
+        self.add("a/env/test_x.py", "a/local/pyvenv.cfg", "a/local/test_y.py",
+                 "a/tool/conda-meta/history", "a/tool/test_z.py")
+        result = self.configs("[pytest]\ntestpaths=a\n", code=0)
+        self.assertEqual(result["before"]["files"], 2)
+
+    def test_dir_path_unsupported(self):
+        self.configs("[pytest]\nnorecursedirs=a/b", code=2)
+
+    @unittest.skipIf(sys.version_info < (3, 11), "requires tomllib")
+    def test_native_dirs(self):
+        self.add("a/dist/test_x.py")
+        result = self.configs('[pytest]\ntestpaths=["a"]\nnorecursedirs=[]', "toml")
+        self.assertEqual(result["added"], ["a/dist/test_x.py"])

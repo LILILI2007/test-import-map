@@ -90,8 +90,17 @@ candidate paths. Exit 1 includes any file set change, conflict or unmatched
 testpath on either side. This can reveal changes even when counts are equal.
 See [pytest issue 13330](https://github.com/pytest-dev/pytest/issues/13330).
 
-Only testpaths and python_files are compared. Omitted settings use the
-scanner defaults. Use simple space-separated values in .ini [pytest] sections.
+The tool compares testpaths, python_files and norecursedirs.
+In comparison mode, norecursedirs replaces the pytest 9.2 default list.
+For example, setting it to just generated can expose nested build, dist,
+hidden and node_modules directories. Both reports show the effective list.
+Use basename globs only. Patterns apply to child directories, leaving
+explicit starting directories and matching file names alone. An empty
+list clears the patterns. The scanner still skips __pycache__ and child
+environments marked by pyvenv.cfg or conda-meta/history. A plain env
+directory participates. See [pytest issue 1982](https://github.com/pytest-dev/pytest/issues/1982).
+
+Use simple space-separated values in .ini [pytest] sections.
 With Python 3.11+ use arrays in .toml [pytest], [tool.pytest] or
 [tool.pytest.ini_options] sections. A recognizable section is required.
 Use basename patterns for python_files, directory patterns for testpaths,
@@ -100,7 +109,7 @@ comments, plugin syntax and unusual escaping. Repeat --exclude to apply
 the same additional exclusions to both maps.
 
 This does not determine which configuration pytest selects. It ignores
-addopts, norecursedirs, plugins and other settings. Candidate files can
+addopts, plugins and other settings. Candidate files can
 contain no tests. Verify actual collection on trusted projects using
 pytest --collect-only -c followed by each config filename.
 
@@ -114,7 +123,7 @@ pytest --collect-only -c followed by each config filename.
 * Default case-sensitive filename globs are test_*.py and *_test.py.
   Repeated --pattern replaces the defaults. Only .py files participate.
   Excludes conftest.py and __init__.py. Dotted test stems are rejected.
-* Basename exclusions apply below the root to files and folders.
+* Outside comparison mode, basename exclusions apply below the root to files and folders.
   Defaults are .*, __pycache__, build, dist, node_modules, venv, env, CVS,
   _darcs, *.egg and {arch}. Repeat --exclude to add patterns.
 * Use stable local trees. Encountered links and Windows reparse points
